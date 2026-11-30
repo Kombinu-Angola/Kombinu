@@ -27,6 +27,7 @@ CONTRACT_KEYS = {
     "ano_nascimento",
     "marketing_opt_in",
     "consentimento_encarregado",
+    "autorizacao_encarregado_em",
 }
 
 
