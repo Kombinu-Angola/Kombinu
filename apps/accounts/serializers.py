@@ -11,6 +11,8 @@ from .consentimento import (
     TERMOS_VERSAO_ACTUAL,
     ano_actual,
     estado_consentimento,
+    mensagem_autorizacao_em_falta,
+    precisa_autorizacao,
 )
 from .institutional import is_reserved_email, is_technical_email
 from .models import CustomUser
@@ -54,6 +56,18 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         default=False,
         error_messages={"invalid": "`marketing_opt_in` tem de ser true ou false."},
     )
+    # C-K6: obrigatório (true) só para quem está abaixo do limite de idade.
+    autorizacao_encarregado = serializers.BooleanField(
+        required=False,
+        write_only=True,
+        help_text=(
+            "Declaração de que o encarregado de educação autoriza a conta. "
+            "Obrigatória (true) abaixo dos 18 anos; ignorada a partir daí."
+        ),
+        error_messages={
+            "invalid": "`autorizacao_encarregado` tem de ser true ou false.",
+        },
+    )
 
     class Meta:
         model = CustomUser
@@ -66,6 +80,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             "ano_nascimento",
             "aceita_termos",
             "marketing_opt_in",
+            "autorizacao_encarregado",
         )
 
     def validate_ano_nascimento(self, value):
@@ -76,6 +91,15 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
                 f"e {actual}."
             )
         return value
+
+    def validate(self, attrs):
+        ano = attrs.get("ano_nascimento")
+        if ano is not None and precisa_autorizacao(ano):
+            if attrs.get("autorizacao_encarregado") is not True:
+                raise serializers.ValidationError(
+                    {"autorizacao_encarregado": mensagem_autorizacao_em_falta()}
+                )
+        return attrs
 
     def validate_aceita_termos(self, value):
         if value is not True:
@@ -106,6 +130,11 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             marketing_opt_in=validated_data.get("marketing_opt_in", False),
             consentimento_encarregado=estado_consentimento(
                 validated_data["ano_nascimento"]
+            ),
+            autorizacao_encarregado_em=(
+                timezone.now()
+                if precisa_autorizacao(validated_data["ano_nascimento"])
+                else None
             ),
         )
         return user
