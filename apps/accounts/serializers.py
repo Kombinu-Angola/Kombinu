@@ -11,6 +11,8 @@ from .consentimento import (
     TERMOS_VERSAO_ACTUAL,
     ano_actual,
     estado_consentimento,
+    mensagem_autorizacao_em_falta,
+    precisa_autorizacao,
 )
 from .institutional import is_reserved_email, is_technical_email
 from .models import CustomUser
@@ -18,7 +20,18 @@ from .models import CustomUser
 
 class UserRegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, validators=[validate_password])
-    user_type = serializers.ChoiceField(choices=CustomUser.USER_TYPE_CHOICES)
+    # Obsoleto (C-K5): o registo público cria sempre `learner`. O campo
+    # continua aceite, para não partir o frontend em produção, mas é ignorado.
+    # A promoção a criador faz-se só pelo admin.
+    user_type = serializers.ChoiceField(
+        choices=CustomUser.USER_TYPE_CHOICES,
+        required=False,
+        write_only=True,
+        help_text=(
+            "Obsoleto e ignorado: o registo público cria sempre uma conta "
+            "`learner`. A promoção a criador é feita pelo admin."
+        ),
+    )
     email = serializers.EmailField(required=True)
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
@@ -43,6 +56,18 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         default=False,
         error_messages={"invalid": "`marketing_opt_in` tem de ser true ou false."},
     )
+    # C-K6: obrigatório (true) só para quem está abaixo do limite de idade.
+    autorizacao_encarregado = serializers.BooleanField(
+        required=False,
+        write_only=True,
+        help_text=(
+            "Declaração de que o encarregado de educação autoriza a conta. "
+            "Obrigatória (true) abaixo dos 18 anos; ignorada a partir daí."
+        ),
+        error_messages={
+            "invalid": "`autorizacao_encarregado` tem de ser true ou false.",
+        },
+    )
 
     class Meta:
         model = CustomUser
@@ -55,6 +80,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             "ano_nascimento",
             "aceita_termos",
             "marketing_opt_in",
+            "autorizacao_encarregado",
         )
 
     def validate_ano_nascimento(self, value):
@@ -65,6 +91,15 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
                 f"e {actual}."
             )
         return value
+
+    def validate(self, attrs):
+        ano = attrs.get("ano_nascimento")
+        if ano is not None and precisa_autorizacao(ano):
+            if attrs.get("autorizacao_encarregado") is not True:
+                raise serializers.ValidationError(
+                    {"autorizacao_encarregado": mensagem_autorizacao_em_falta()}
+                )
+        return attrs
 
     def validate_aceita_termos(self, value):
         if value is not True:
@@ -86,7 +121,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             username=validated_data["email"],
             email=validated_data["email"],
             password=validated_data["password"],
-            user_type=validated_data["user_type"],
+            user_type="learner",
             first_name=validated_data.get("first_name", ""),
             last_name=validated_data.get("last_name", ""),
             ano_nascimento=validated_data["ano_nascimento"],
@@ -95,6 +130,11 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             marketing_opt_in=validated_data.get("marketing_opt_in", False),
             consentimento_encarregado=estado_consentimento(
                 validated_data["ano_nascimento"]
+            ),
+            autorizacao_encarregado_em=(
+                timezone.now()
+                if precisa_autorizacao(validated_data["ano_nascimento"])
+                else None
             ),
         )
         return user

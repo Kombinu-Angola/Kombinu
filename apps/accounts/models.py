@@ -28,6 +28,8 @@ class CustomUser(AbstractUser):
     consentimento_encarregado = models.CharField(
         max_length=20, choices=CONSENTIMENTO_CHOICES, null=True, blank=True
     )
+    # C-K6: quando o menor declarou, no registo, a autorização do encarregado.
+    autorizacao_encarregado_em = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']

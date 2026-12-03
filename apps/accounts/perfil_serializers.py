@@ -45,6 +45,9 @@ class PerfilSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+    autorizacao_encarregado_em = serializers.DateTimeField(
+        source="user.autorizacao_encarregado_em", read_only=True, allow_null=True
+    )
 
     class Meta:
         model = PerfilEstudante
@@ -65,6 +68,7 @@ class PerfilSerializer(serializers.ModelSerializer):
             "ano_nascimento",
             "marketing_opt_in",
             "consentimento_encarregado",
+            "autorizacao_encarregado_em",
         )
         read_only_fields = fields
 

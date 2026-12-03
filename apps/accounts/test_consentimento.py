@@ -11,7 +11,7 @@ from apps.accounts import consentimento
 from apps.accounts.consentimento import (
     IDADE_LIMITE_CONSENTIMENTO,
     NAO_NECESSARIO,
-    PENDENTE,
+    DECLARADO,
     TERMOS_VERSAO_ACTUAL,
     ano_actual,
     estado_consentimento,
@@ -80,10 +80,13 @@ class RegistoGravaConsentimentoTests(RegistoBase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         return CustomUser.objects.get(pk=response.data["user_id"])
 
-    def test_minor_is_pending(self):
+    def test_minor_with_declaration_is_declared(self):
+        # C-K6: o menor só se regista com a declaração; o estado é `declarado`.
         ano = ano_actual() - (IDADE_LIMITE_CONSENTIMENTO - 1)
-        user = self.created(self.register(ano_nascimento=ano))
-        self.assertEqual(user.consentimento_encarregado, PENDENTE)
+        user = self.created(
+            self.register(ano_nascimento=ano, autorizacao_encarregado=True)
+        )
+        self.assertEqual(user.consentimento_encarregado, DECLARADO)
         self.assertEqual(user.ano_nascimento, ano)
 
     def test_at_the_age_limit_is_not_needed(self):
@@ -108,19 +111,19 @@ class RegistoGravaConsentimentoTests(RegistoBase):
 
     def test_response_contract_unchanged(self):
         r = self.register()
-        self.assertEqual(set(r.data), {"message", "user_id", "email"})
+        self.assertEqual(set(r.data), {"message", "user_id", "email", "user_type"})
 
 
 class ConsentimentoRegraTests(APITestCase):
     def test_rule_uses_the_single_constant(self):
         limite = IDADE_LIMITE_CONSENTIMENTO
-        self.assertEqual(estado_consentimento(2026 - (limite - 1), ano=2026), PENDENTE)
+        self.assertEqual(estado_consentimento(2026 - (limite - 1), ano=2026), DECLARADO)
         self.assertEqual(estado_consentimento(2026 - limite, ano=2026), NAO_NECESSARIO)
 
     def test_changing_the_limit_is_one_line(self):
         # A regra prudente em estudo (< 19 → pendente) muda só a constante.
         with mock.patch.object(consentimento, "IDADE_LIMITE_CONSENTIMENTO", 19):
-            self.assertEqual(estado_consentimento(2008, ano=2026), PENDENTE)
+            self.assertEqual(estado_consentimento(2008, ano=2026), DECLARADO)
             self.assertEqual(estado_consentimento(2007, ano=2026), NAO_NECESSARIO)
 
 
@@ -159,14 +162,16 @@ class ContasAntigasTests(RegistoBase):
 class MeConsentimentoTests(RegistoBase):
     def setUp(self):
         super().setUp()
-        r = self.register(ano_nascimento=ano_actual() - 15)
+        r = self.register(
+            ano_nascimento=ano_actual() - 15, autorizacao_encarregado=True
+        )
         self.user = CustomUser.objects.get(pk=r.data["user_id"])
         self.client.force_authenticate(self.user)
 
     def test_get_me_shows_the_three_fields(self):
         data = self.client.get(reverse("me")).data
         self.assertEqual(data["ano_nascimento"], ano_actual() - 15)
-        self.assertEqual(data["consentimento_encarregado"], PENDENTE)
+        self.assertEqual(data["consentimento_encarregado"], DECLARADO)
         self.assertFalse(data["marketing_opt_in"])
 
     def test_patch_changes_only_marketing_opt_in(self):
@@ -185,7 +190,7 @@ class MeConsentimentoTests(RegistoBase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.marketing_opt_in)
         self.assertEqual(self.user.ano_nascimento, ano_actual() - 15)
-        self.assertEqual(self.user.consentimento_encarregado, PENDENTE)
+        self.assertEqual(self.user.consentimento_encarregado, DECLARADO)
         self.assertEqual(self.user.termos_versao, TERMOS_VERSAO_ACTUAL)
 
     def test_marketing_opt_in_can_be_withdrawn(self):

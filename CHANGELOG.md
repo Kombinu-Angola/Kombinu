@@ -5,6 +5,69 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não Lançado] - Autorização do encarregado no registo de menores (C-K6)
+
+### Segurança
+
+- **Quem tem menos de 18 anos só cria conta se declarar que o encarregado de educação autoriza.** O limite é o `IDADE_LIMITE_CONSENTIMENTO`, e a idade conta-se só pelo ano, como até aqui.
+  - O `POST /api/auth/register/` aceita `autorizacao_encarregado` (booleano).
+  - Abaixo do limite, o campo tem de vir a `true`. Se faltar ou vier a `false`, a resposta é 400 no campo `autorizacao_encarregado` ("Para criar conta com menos de 18 anos, confirma que o teu encarregado de educação autoriza.") e a conta não é criada.
+  - A partir de 18 anos, o campo é ignorado e o estado continua `nao_necessario`.
+  - Antes, um menor ficava `pendente` para sempre e não se guardava declaração nenhuma.
+
+### Adicionado
+
+- **Novo estado `declarado`** em `consentimento_encarregado`, que passa a ser o estado de um menor que se regista com a declaração.
+- **Novo campo `autorizacao_encarregado_em`** na conta, com a data da declaração. Migration `accounts/0006_autorizacao_encarregado`.
+- **`GET /api/me/`** passa a devolver `autorizacao_encarregado_em`, só de leitura.
+- As contas antigas não mudam: ficam como estavam, `pendente` ou `null`.
+
+### Alterado
+
+- **Quebra de compatibilidade intencional:** o frontend que está em produção não envia `autorizacao_encarregado`, por isso um menor que se registe por lá passa a receber 400 (antes ficava `pendente`). Esta mudança tem de ir no mesmo release que o frontend novo. Os adultos não são afectados.
+
+---
+
+## [Não Lançado] - Cadeira exposta na API (C-K4)
+
+### Adicionado
+
+- **`cadeira` nos serializers de conteúdos, quizzes e trilhas.** Até aqui, a FK do K2 só se lia e gravava pelo admin do Django.
+  - **Leitura:** `cadeira: {id, nome, curso} | null` em:
+    - `GET /api/contents/` e `GET /api/contents/{id}/`;
+    - `GET /api/quizzes/{id}/`;
+    - `GET /api/trilhas/` e `GET /api/trilhas/{id}/`.
+    
+    Usa `select_related`, por isso o número de consultas da listagem de conteúdos não muda.
+  - **Escrita:** o id da cadeira, ou `null`, na criação e edição de conteúdos, na criação manual de quizzes (`manual-quiz/`) e na criação e edição de trilhas. Só pode escrever quem já podia editar esse recurso.
+  - **Erros:** um id inexistente dá 400 ("Cadeira não encontrada.").
+  - A cadeira é um catálogo global, por isso não tem validação de workspace. O filtro `?cadeira=` continua a respeitar o contexto activo.
+  - Não há migration.
+
+### Alterado
+
+- **Nos conteúdos, `cadeira` deixa de ser só o id e passa a ser o objecto `{id, nome, curso}`.** Desde o K2 a resposta trazia o id por causa de `fields="__all__"`. A escrita continua a ser por id. Nos serviços do frontend, nada lia o campo antigo.
+
+### Fora do âmbito
+
+- `is_published` e despublicar.
+- Listagem de quizzes: o frontend usa `/api/contents/?cadeira=&has_quiz=true`.
+- Endpoint de candidatura a criador.
+## [Não Lançado] - O registo público deixa de criar criadores (C-K5)
+
+### Segurança
+
+- **`POST /api/auth/register/` passa a criar sempre uma conta `learner`.** Antes, quem se registava com `user_type=creator` ficava logo com acesso ao estúdio e às estatísticas de criador, e podia publicar sem aprovação.
+  - O campo `user_type` continua aceite, para não partir o registo do frontend em produção, mas é ignorado: com `creator`, a resposta é 201 com `user_type: "learner"`.
+  - No schema fica marcado como obsoleto e passa a ser opcional. Um valor fora das escolhas continua a dar 400.
+  - A promoção a criador faz-se só pelo admin do Django. As contas que já eram `creator` não mudam.
+
+### Alterado
+
+- A resposta do registo passa a incluir `user_type` (sempre `"learner"`), além de `message`, `user_id` e `email`.
+
+---
+
 ## [Não Lançado] - Consentimento e idade no registo (K3)
 
 ### Adicionado
